@@ -6,318 +6,466 @@
   <title>3D Букет из 101 розы</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; }
     body {
       background: #000;
       overflow: hidden;
-      height: 100vh;
       display: flex;
       justify-content: center;
       align-items: center;
     }
-    canvas {
-      display: block;
-    }
+    canvas { display: block; }
   </style>
 </head>
 <body>
-  <canvas id="c"></canvas>
-  <script>
-    const canvas = document.getElementById('c');
-    const ctx = canvas.getContext('2d');
+<canvas id="c"></canvas>
+<script>
+(function () {
+  'use strict';
 
-    let w, h, fov;
-    const points = [];
-    const sparkles = [];
-    const petals = [];
-    const ROSE_COUNT = 101;
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d', { alpha: false });
 
-    function resize() {
-      w = canvas.width = window.innerWidth;
-      h = canvas.height = window.innerHeight;
-      fov = Math.min(w, h) * 0.9;
+  const ROSE_COUNT = 101;
+  const INTRO_MS = 4200;
+
+  let W = 1, H = 1, fov = 1;
+
+  function resize() {
+    // DPR ограничен 2 — на retina 3x иначе вчетверо больше пикселей
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.width = Math.max(1, Math.round(W * dpr));
+    canvas.height = Math.max(1, Math.round(H * dpr));
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);   // рисуем в CSS-пикселях
+    fov = Math.min(W, H) * 0.9;
+  }
+  window.addEventListener('resize', resize, { passive: true });
+  resize();
+
+  /* ------------------------------------------------------------------ *
+   *  Палитры
+   * ------------------------------------------------------------------ */
+  const palettes = [
+    [{ r: 75, g: 4, b: 22 }, { r: 195, g: 14, b: 56 }, { r: 255, g: 68, b: 112 }, { r: 255, g: 165, b: 188 }],
+    [{ r: 65, g: 2, b: 18 }, { r: 175, g: 10, b: 42 }, { r: 238, g: 38, b: 78 }, { r: 255, g: 138, b: 162 }],
+    [{ r: 85, g: 8, b: 36 }, { r: 210, g: 28, b: 84 }, { r: 255, g: 92, b: 138 }, { r: 255, g: 192, b: 210 }],
+    [{ r: 58, g: 0, b: 15 }, { r: 155, g: 8, b: 38 }, { r: 220, g: 25, b: 68 }, { r: 250, g: 120, b: 148 }]
+  ];
+
+  function lerpColor(c1, c2, t) {
+    return {
+      r: Math.round(c1.r + (c2.r - c1.r) * t),
+      g: Math.round(c1.g + (c2.g - c1.g) * t),
+      b: Math.round(c1.b + (c2.b - c1.b) * t)
+    };
+  }
+
+  function getRoseColor(palette, pt, petalWave) {
+    let base;
+    if (pt < 0.28)      base = lerpColor(palette[0], palette[1], pt / 0.28);
+    else if (pt < 0.78) base = lerpColor(palette[1], palette[2], (pt - 0.28) / 0.5);
+    else                base = lerpColor(palette[2], palette[3], (pt - 0.78) / 0.22);
+
+    const shade = 0.82 + 0.28 * petalWave;
+    return 'rgb(' + Math.min(255, Math.round(base.r * shade)) + ',' +
+                    Math.min(255, Math.round(base.g * shade)) + ',' +
+                    Math.min(255, Math.round(base.b * shade)) + ')';
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Геометрия (строится один раз)
+   * ------------------------------------------------------------------ */
+  const points   = [];   // статичные точки букета
+  const sparkles = [];
+  const petals   = [];
+
+  function addPoint(x, y, z, color, size, delay, swirl) {
+    points.push({ x, y, z, color, size, delay, swirl });
+  }
+
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+  const domeRadius  = 178;
+
+  for (let i = 0; i < ROSE_COUNT; i++) {
+    const t   = i / (ROSE_COUNT - 1);
+    const phi = Math.acos(1 - t * 0.85);
+    const th  = i * goldenAngle;
+
+    const jitterR = domeRadius + Math.sin(i * 17.3) * 6;
+    const bx = jitterR * Math.sin(phi) * Math.cos(th);
+    const bz = jitterR * Math.sin(phi) * Math.sin(th);
+    const by = -jitterR * Math.cos(phi) + 38;
+
+    const nx = Math.sin(phi) * Math.cos(th);
+    const nz = Math.sin(phi) * Math.sin(th);
+    const ny = -Math.cos(phi);
+
+    const ux = -Math.sin(th), uy = 0, uz = Math.cos(th);
+    const vx = ny * uz - nz * uy;
+    const vy = nz * ux - nx * uz;
+    const vz = nx * uy - ny * ux;
+
+    const palette   = palettes[i % palettes.length];
+    const roseSpin  = (i * 1.7) % (Math.PI * 2);
+    const appearDelay = t * 0.42;
+
+    // 1. Бутон
+    const budPoints = 76;
+    for (let p = 0; p < budPoints; p++) {
+      const pt = p / budPoints;
+      const pAngle = p * 2.39996 + roseSpin;
+      const petalWave = 0.5 + 0.5 * Math.sin(pAngle * 5 + pt * 7);
+      const r = Math.pow(pt, 0.62) * (18.5 + petalWave * 3.8);
+      const cupHeight = (1 - pt) * 14 + Math.pow(pt, 2.2) * 5.5 + petalWave * 2.2;
+
+      const lx = Math.cos(pAngle) * r;
+      const lz = Math.sin(pAngle) * r;
+      const ly = cupHeight;
+
+      addPoint(
+        bx + lx * ux + ly * nx + lz * vx,
+        by + lx * uy + ly * ny + lz * vy,
+        bz + lx * uz + ly * nz + lz * vz,
+        getRoseColor(palette, pt, petalWave),
+        2.0 + pt * 1.5,
+        appearDelay + pt * 0.14,
+        (1 - pt) * 1.8 + 0.5
+      );
     }
-    window.addEventListener('resize', resize);
-    resize();
 
-    // Бархатные градиенты роз (тёмная сердцевина -> насыщенный лепесток -> светлый край)
-    const palettes = [
-      [
-        { r: 75, g: 4, b: 22 },
-        { r: 195, g: 14, b: 56 },
-        { r: 255, g: 68, b: 112 },
-        { r: 255, g: 165, b: 188 }
-      ],
-      [
-        { r: 65, g: 2, b: 18 },
-        { r: 175, g: 10, b: 42 },
-        { r: 238, g: 38, b: 78 },
-        { r: 255, g: 138, b: 162 }
-      ],
-      [
-        { r: 85, g: 8, b: 36 },
-        { r: 210, g: 28, b: 84 },
-        { r: 255, g: 92, b: 138 },
-        { r: 255, g: 192, b: 210 }
-      ],
-      [
-        { r: 58, g: 0, b: 15 },
-        { r: 155, g: 8, b: 38 },
-        { r: 220, g: 25, b: 68 },
-        { r: 250, g: 120, b: 148 }
-      ]
-    ];
-
-    function lerpColor(c1, c2, t) {
-      return {
-        r: Math.round(c1.r + (c2.r - c1.r) * t),
-        g: Math.round(c1.g + (c2.g - c1.g) * t),
-        b: Math.round(c1.b + (c2.b - c1.b) * t)
-      };
+    // 2. Чашелистики
+    for (let c = 0; c < 5; c++) {
+      const ca = (c / 5) * Math.PI * 2 + roseSpin;
+      const lx = Math.cos(ca) * 9;
+      const lz = Math.sin(ca) * 9;
+      const ly = -2.5;
+      addPoint(
+        bx + lx * ux + ly * nx + lz * vx,
+        by + lx * uy + ly * ny + lz * vy,
+        bz + lx * uz + ly * nz + lz * vz,
+        '#1b4332', 2.1, appearDelay, 0.4
+      );
     }
 
-    function getRoseColor(palette, pt, petalWave) {
-      let base;
-      if (pt < 0.28) {
-        base = lerpColor(palette[0], palette[1], pt / 0.28);
-      } else if (pt < 0.78) {
-        base = lerpColor(palette[1], palette[2], (pt - 0.28) / 0.5);
+    // 3. Стебель
+    const tieX = bx * 0.15, tieY = 188, tieZ = bz * 0.15;
+    const endX = -bx * 0.23, endY = 278, endZ = -bz * 0.23;
+    const stemSteps = 18;
+    for (let s = 1; s <= stemSteps; s++) {
+      const st = s / stemSteps;
+      let sx, sy, sz;
+      if (st < 0.7) {
+        const k = st / 0.7;
+        sx = bx + (tieX - bx) * k;
+        sy = by + (tieY - by) * k;
+        sz = bz + (tieZ - bz) * k;
       } else {
-        base = lerpColor(palette[2], palette[3], (pt - 0.78) / 0.22);
+        const k = (st - 0.7) / 0.3;
+        sx = tieX + (endX - tieX) * k;
+        sy = tieY + (endY - tieY) * k;
+        sz = tieZ + (endZ - tieZ) * k;
       }
-      const shade = 0.82 + 0.28 * petalWave;
-      const r = Math.min(255, Math.round(base.r * shade));
-      const g = Math.min(255, Math.round(base.g * shade));
-      const b = Math.min(255, Math.round(base.b * shade));
-      return 'rgb(' + r + ',' + g + ',' + b + ')';
+      const green = st < 0.7
+        ? 'rgb(' + (25 + Math.round(st * 20)) + ',' + (115 - Math.round(st * 35)) + ',48)'
+        : '#163828';
+      addPoint(sx, sy, sz, green, 1.6, (1 - st) * 0.32, 0.3);
+    }
+  }
+
+  // 4. Листья по краю шапки
+  for (let l = 0; l < 42; l++) {
+    const angle = (l / 42) * Math.PI * 2;
+    const baseR = 148;
+    for (let step = 0; step < 14; step++) {
+      const k = step / 14;
+      const leafWidth = Math.sin(k * Math.PI) * 16;
+      const sides = [-1, -0.5, 0, 0.5, 1];
+      for (let si = 0; si < sides.length; si++) {
+        const side = sides[si];
+        const r = baseR + k * 48;
+        const a = angle + (side * leafWidth) / r;
+        const yDrop = 38 + Math.pow(k, 1.4) * 42;
+        const leafColor = side === 0 ? '#52b788' : (Math.abs(side) === 0.5 ? '#2d6a4f' : '#1b4332');
+        addPoint(Math.cos(a) * r, yDrop, Math.sin(a) * r,
+                 leafColor, 1.85, 0.35 + k * 0.16, 0.5);
+      }
+    }
+  }
+
+  // 5. Лента (исправлено: полосы строго симметричны)
+  for (let r = 0; r < 100; r++) {
+    const a = (r / 100) * Math.PI * 2;
+    for (let band = -6; band <= 6; band += 3) {
+      const shine = Math.abs(band) < 2 ? '#fff0f3' : '#ffccd5';
+      addPoint(Math.cos(a) * 33, 188 + band, Math.sin(a) * 33,
+               shine, 1.9, 0.2, 0.2);
+    }
+  }
+
+  // Концы ленты
+  for (let s = 0; s < 2; s++) {
+    const side = s === 0 ? -1 : 1;
+    for (let t = 0; t < 24; t++) {
+      const k = t / 24;
+      for (let wBand = -3; wBand <= 3; wBand += 2) {
+        addPoint(side * (28 + k * 24) + wBand,
+                 192 + k * 68,
+                 24 + Math.sin(k * 4) * 6,
+                 '#ffb3c1', 1.8, 0.28 + k * 0.15, 0.2);
+      }
+    }
+  }
+
+  // 6. Искры
+  for (let i = 0; i < 85; i++) {
+    const r = 130 + Math.random() * 140;
+    const a = Math.random() * Math.PI * 2;
+    sparkles.push({
+      x: Math.cos(a) * r,
+      y: -140 + Math.random() * 380,
+      z: Math.sin(a) * r,
+      speedY: 0.25 + Math.random() * 0.45,
+      phase: Math.random() * Math.PI * 2,
+      size: 1.2 + Math.random() * 1.8,
+      color: Math.random() > 0.4 ? '#ffd166' : '#ff85a1'
+    });
+  }
+
+  // 7. Падающие лепестки
+  for (let i = 0; i < 24; i++) {
+    petals.push({
+      x: (Math.random() - 0.5) * 420,
+      y: -220 + Math.random() * 480,
+      z: (Math.random() - 0.5) * 420,
+      vy: 0.55 + Math.random() * 0.65,
+      swayPhase: Math.random() * Math.PI * 2,
+      rot: Math.random() * Math.PI * 2,
+      rotSpeed: (Math.random() - 0.5) * 0.05,
+      size: 4 + Math.random() * 3.5,
+      color: Math.random() > 0.5 ? '#ff477e' : '#e01e37'
+    });
+  }
+
+  /* ------------------------------------------------------------------ *
+   *  Рендер: пул объектов + корзинная сортировка по глубине (O(n))
+   * ------------------------------------------------------------------ */
+  const NB = 600;            // число корзин глубины
+  const Z_NEAR = 0, Z_FAR = 1200;
+  const INV_RANGE = NB / (Z_FAR - Z_NEAR);
+
+  const buckets = [];
+  for (let i = 0; i < NB; i++) buckets.push([]);
+
+  const pool = [];
+  let poolIdx = 0;
+
+  function acquire() {
+    let o = pool[poolIdx];
+    if (o === undefined) {
+      o = { sx: 0, sy: 0, size: 0, alpha: 1, rot: 0, color: '#000', isPetal: false };
+      pool[poolIdx] = o;
+    }
+    poolIdx++;
+    return o;
+  }
+
+  function depthBucket(z) {
+    let b = ((z - Z_NEAR) * INV_RANGE) | 0;
+    if (b < 0) b = 0;
+    else if (b >= NB) b = NB - 1;
+    return b;
+  }
+
+  const tiltX = 0.28;
+  const cosXt = Math.cos(tiltX);
+  const sinXt = Math.sin(tiltX);
+
+  let angleY = 0;
+  let startTime = 0;
+  let lastTs = 0;
+
+  function frame(ts) {
+    if (!startTime) startTime = ts;
+
+    const elapsed = ts - startTime;
+    const gp = elapsed >= INTRO_MS ? 1 : elapsed / INTRO_MS;
+
+    const dt = lastTs ? Math.min(ts - lastTs, 50) : 16;
+    lastTs = ts;
+
+    angleY += dt * 0.0006;   // ~0.6 рад/с, не зависит от FPS
+
+    /* --- проекция --- */
+    for (let i = 0; i < NB; i++) buckets[i].length = 0;
+    poolIdx = 0;
+
+    const cosY = Math.cos(angleY);
+    const sinY = Math.sin(angleY);
+    const halfW = W * 0.5;
+    const halfH = H * 0.5;
+
+    // точки букета
+    for (let i = 0, n = points.length; i < n; i++) {
+      const p = points[i];
+      const rawT = (gp - p.delay) / (1 - p.delay);
+      if (rawT <= 0.001) continue;
+
+      const t = rawT > 1 ? 1 : rawT;
+      const ease = 1 - Math.pow(1 - t, 5);
+      const inv = 1 - ease;
+
+      const sw = inv * p.swirl * 2.2;
+      const cs = Math.cos(sw), ss = Math.sin(sw);
+      const expand = 0.25 + 0.75 * ease;
+
+      const rx = (p.x * cs - p.z * ss) * expand;
+      const rz = (p.z * cs + p.x * ss) * expand;
+      const ry = p.y * expand + inv * 140;
+
+      const x1 = rx * cosY - rz * sinY;
+      const z1 = rz * cosY + rx * sinY;
+      const y2 = ry * cosXt - z1 * sinXt;
+      const z2 = z1 * cosXt + ry * sinXt;
+
+      const depth = z2 + 560;
+      if (depth < 1) continue;
+
+      const scale = fov / depth;
+      const size = p.size * scale * (0.4 + 0.6 * ease);
+      if (size <= 0.08) continue;
+
+      const o = acquire();
+      o.sx = halfW + x1 * scale;
+      o.sy = halfH + y2 * scale - 20;
+      o.size = size;
+      o.alpha = ease;
+      o.color = p.color;
+      o.isPetal = false;
+      buckets[depthBucket(depth)].push(o);
     }
 
-    // Распределение 101 розы по пышному куполу
-    const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    const domeRadius = 178;
+    const fxAlpha = gp > 0.35 ? (gp - 0.35) / 0.65 : 0;
 
-    for (let i = 0; i < ROSE_COUNT; i++) {
-      const t = i / (ROSE_COUNT - 1);
-      const phi = Math.acos(1 - t * 0.85);
-      const theta = i * goldenAngle;
+    if (fxAlpha > 0) {
+      // искры
+      for (let i = 0; i < sparkles.length; i++) {
+        const sp = sparkles[i];
+        sp.y -= sp.speedY * dt * 0.06;
+        if (sp.y < -220) sp.y = 240;
 
-      const jitterR = domeRadius + Math.sin(i * 17.3) * 6;
-      const bx = jitterR * Math.sin(phi) * Math.cos(theta);
-      const bz = jitterR * Math.sin(phi) * Math.sin(theta);
-      const by = -jitterR * Math.cos(phi) + 38;
+        const twinkle = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(elapsed * 0.004 + sp.phase));
 
-      const nx = Math.sin(phi) * Math.cos(theta);
-      const nz = Math.sin(phi) * Math.sin(theta);
-      const ny = -Math.cos(phi);
+        const x1 = sp.x * cosY - sp.z * sinY;
+        const z1 = sp.z * cosY + sp.x * sinY;
+        const y2 = sp.y * cosXt - z1 * sinXt;
+        const z2 = z1 * cosXt + sp.y * sinXt;
 
-      const ux = -Math.sin(theta), uy = 0, uz = Math.cos(theta);
-      const vx = ny * uz - nz * uy;
-      const vy = nz * ux - nx * uz;
-      const vz = nx * uy - ny * ux;
+        const depth = z2 + 560;
+        if (depth < 1) continue;
+        const scale = fov / depth;
 
-      const palette = palettes[i % palettes.length];
-      const roseSpin = (i * 1.7) % (Math.PI * 2);
-      const appearDelay = t * 0.42;
-
-      // 1. Многослойный бутон с волнистыми лепестками
-      const budPoints = 76;
-      for (let p = 0; p < budPoints; p++) {
-        const pt = p / budPoints;
-        const pAngle = p * 2.39996 + roseSpin;
-        const petalWave = 0.5 + 0.5 * Math.sin(pAngle * 5 + pt * 7);
-        const r = Math.pow(pt, 0.62) * (18.5 + petalWave * 3.8);
-        const cupHeight = (1 - pt) * 14 + Math.pow(pt, 2.2) * 5.5 + petalWave * 2.2;
-
-        const lx = Math.cos(pAngle) * r;
-        const lz = Math.sin(pAngle) * r;
-        const ly = cupHeight;
-
-        const px = bx + lx * ux + ly * nx + lz * vx;
-        const py = by + lx * uy + ly * ny + lz * vy;
-        const pz = bz + lx * uz + ly * nz + lz * vz;
-
-        points.push({
-          x: px, y: py, z: pz,
-          color: getRoseColor(palette, pt, petalWave),
-          size: 2.0 + pt * 1.5,
-          delay: appearDelay + pt * 0.14,
-          swirl: (1 - pt) * 1.8 + 0.5
-        });
+        const o = acquire();
+        o.sx = halfW + x1 * scale;
+        o.sy = halfH + y2 * scale - 20;
+        o.size = sp.size * scale * twinkle;
+        o.alpha = fxAlpha * twinkle * 0.85;
+        o.color = sp.color;
+        o.isPetal = false;
+        buckets[depthBucket(depth)].push(o);
       }
 
-      // 2. Зелёный чашелистик под каждым бутоном
-      for (let c = 0; c < 5; c++) {
-        const ca = (c / 5) * Math.PI * 2 + roseSpin;
-        const lx = Math.cos(ca) * 9;
-        const lz = Math.sin(ca) * 9;
-        const ly = -2.5;
-        points.push({
-          x: bx + lx * ux + ly * nx + lz * vx,
-          y: by + lx * uy + ly * ny + lz * vy,
-          z: bz + lx * uz + ly * nz + lz * vz,
-          color: '#1b4332',
-          size: 2.1,
-          delay: appearDelay,
-          swirl: 0.4
-        });
+      // лепестки
+      for (let i = 0; i < petals.length; i++) {
+        const pt = petals[i];
+        pt.y += pt.vy * dt * 0.06;
+        pt.rot += pt.rotSpeed * dt * 0.06;
+
+        if (pt.y > 280) {
+          pt.y = -230;
+          pt.x = (Math.random() - 0.5) * 400;
+          pt.z = (Math.random() - 0.5) * 400;
+        }
+
+        const px = pt.x + Math.sin(elapsed * 0.0015 + pt.swayPhase) * 28;
+        const x1 = px * cosY - pt.z * sinY;
+        const z1 = pt.z * cosY + px * sinY;
+        const y2 = pt.y * cosXt - z1 * sinXt;
+        const z2 = z1 * cosXt + pt.y * sinXt;
+
+        const depth = z2 + 560;
+        if (depth < 1) continue;
+        const scale = fov / depth;
+
+        const o = acquire();
+        o.sx = halfW + x1 * scale;
+        o.sy = halfH + y2 * scale - 20;
+        o.size = pt.size * scale;
+        o.alpha = fxAlpha * 0.78;
+        o.rot = pt.rot;
+        o.color = pt.color;
+        o.isPetal = true;
+        buckets[depthBucket(depth)].push(o);
       }
+    }
 
-      // 3. Стебли к месту перевязки
-      const tieX = bx * 0.15;
-      const tieY = 188;
-      const tieZ = bz * 0.15;
-      const endX = -bx * 0.23;
-      const endY = 278;
-      const endZ = -bz * 0.23;
+    /* --- фон + свечение --- */
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, W, H);
 
-      const stemSteps = 18;
-      for (let s = 1; s <= stemSteps; s++) {
-        const st = s / stemSteps;
-        let sx, sy, sz;
-        if (st < 0.7) {
-          const k = st / 0.7;
-          sx = bx + (tieX - bx) * k;
-          sy = by + (tieY - by) * k;
-          sz = bz + (tieZ - bz) * k;
+    const glowA = Math.min(gp * 1.3, 1) * 0.22;
+    const grad = ctx.createRadialGradient(halfW, halfH - 35, 10, halfW, halfH - 35, Math.min(W, H) * 0.45);
+    grad.addColorStop(0, 'rgba(255, 30, 86, ' + glowA + ')');
+    grad.addColorStop(0.55, 'rgba(140, 10, 45, ' + (glowA * 0.45) + ')');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    /* --- отрисовка: от дальних к ближним --- */
+    let lastAlpha = -1;
+
+    for (let b = NB - 1; b >= 0; b--) {
+      const arr = buckets[b];
+      for (let k = 0, len = arr.length; k < len; k++) {
+        const it = arr[k];
+        if (it.alpha < 0.02 || it.size < 0.08) continue;
+
+        if (it.alpha !== lastAlpha) {
+          ctx.globalAlpha = it.alpha;
+          lastAlpha = it.alpha;
+        }
+        ctx.fillStyle = it.color;
+
+        if (it.isPetal) {
+          ctx.save();
+          ctx.translate(it.sx, it.sy);
+          ctx.rotate(it.rot);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, it.size, it.size * 0.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else if (it.size < 2.5) {
+          // мелкие точки — квадратом: в разы дешевле arc() и визуально неотличимо
+          const s2 = it.size * 1.8;
+          ctx.fillRect(it.sx - s2 * 0.5, it.sy - s2 * 0.5, s2, s2);
         } else {
-          const k = (st - 0.7) / 0.3;
-          sx = tieX + (endX - tieX) * k;
-          sy = tieY + (endY - tieY) * k;
-          sz = tieZ + (endZ - tieZ) * k;
-        }
-        const green = st < 0.7
-          ? 'rgb(' + (25 + Math.round(st * 20)) + ',' + (115 - Math.round(st * 35)) + ',48)'
-          : '#163828';
-        points.push({
-          x: sx, y: sy, z: sz,
-          color: green,
-          size: 1.6,
-          delay: (1 - st) * 0.32,
-          swirl: 0.3
-        });
-      }
-    }
-
-    // 4. Резные листья по краю шапки букета
-    for (let l = 0; l < 42; l++) {
-      const angle = (l / 42) * Math.PI * 2;
-      const baseR = 148;
-      for (let step = 0; step < 14; step++) {
-        const k = step / 14;
-        const leafWidth = Math.sin(k * Math.PI) * 16;
-        for (let side of [-1, -0.5, 0, 0.5, 1]) {
-          const r = baseR + k * 48;
-          const a = angle + (side * leafWidth) / r;
-          const yDrop = 38 + Math.pow(k, 1.4) * 42;
-          const leafColor = side === 0 ? '#52b788' : (Math.abs(side) === 0.5 ? '#2d6a4f' : '#1b4332');
-          points.push({
-            x: Math.cos(a) * r,
-            y: yDrop,
-            z: Math.sin(a) * r,
-            color: leafColor,
-            size: 1.85,
-            delay: 0.35 + k * 0.16,
-            swirl: 0.5
-          });
+          ctx.beginPath();
+          ctx.arc(it.sx, it.sy, it.size, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
     }
 
-    // 5. Атласная лента в месте перевязки
-    for (let r = 0; r < 100; r++) {
-      const a = (r / 100) * Math.PI * 2;
-      for (let band = -7; band <= 7; band += 2.5) {
-        const shine = Math.abs(band) < 2 ? '#fff0f3' : '#ffccd5';
-        points.push({
-          x: Math.cos(a) * 33,
-          y: 188 + band,
-          z: Math.sin(a) * 33,
-          color: shine,
-          size: 1.9,
-          delay: 0.2,
-          swirl: 0.2
-        });
-      }
-    }
+    ctx.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  }
 
-    // Концы ленты, спадающие вниз
-    for (let side of [-1, 1]) {
-      for (let t = 0; t < 24; t++) {
-        const k = t / 24;
-        for (let wBand = -3; wBand <= 3; wBand += 2) {
-          points.push({
-            x: side * (28 + k * 24) + wBand,
-            y: 192 + k * 68,
-            z: 24 + Math.sin(k * 4) * 6,
-            color: '#ffb3c1',
-            size: 1.8,
-            delay: 0.28 + k * 0.15,
-            swirl: 0.2
-          });
-        }
-      }
-    }
-
-    // 6. Мерцающие искры вокруг букета
-    for (let i = 0; i < 85; i++) {
-      const r = 130 + Math.random() * 140;
-      const a = Math.random() * Math.PI * 2;
-      sparkles.push({
-        x: Math.cos(a) * r,
-        y: -140 + Math.random() * 380,
-        z: Math.sin(a) * r,
-        speedY: 0.25 + Math.random() * 0.45,
-        phase: Math.random() * Math.PI * 2,
-        size: 1.2 + Math.random() * 1.8,
-        color: Math.random() > 0.4 ? '#ffd166' : '#ff85a1'
-      });
-    }
-
-    // 7. Падающие лепестки роз
-    for (let i = 0; i < 24; i++) {
-      petals.push({
-        x: (Math.random() - 0.5) * 420,
-        y: -220 + Math.random() * 480,
-        z: (Math.random() - 0.5) * 420,
-        vy: 0.55 + Math.random() * 0.65,
-        swayPhase: Math.random() * Math.PI * 2,
-        rot: Math.random() * Math.PI * 2,
-        rotSpeed: (Math.random() - 0.5) * 0.05,
-        size: 4 + Math.random() * 3.5,
-        color: Math.random() > 0.5 ? '#ff477e' : '#e01e37'
-      });
-    }
-
-    let angleY = 0;
-    const tiltX = 0.28;
-    let startTime = null;
-    const introDuration = 4200;
-
-    function render(timestamp) {
-      if (!startTime) startTime = timestamp;
-      const elapsed = timestamp - startTime;
-      const globalProgress = Math.min(elapsed / introDuration, 1);
-
-      ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, w, h);
-
-      // Мягкое тёплое свечение за букетом
-      const glowAlpha = Math.min(globalProgress * 1.3, 1) * 0.22;
-      const grad = ctx.createRadialGradient(w / 2, h / 2 - 35, 10, w / 2, h / 2 - 35, Math.min(w, h) * 0.45);
-      grad.addColorStop(0, 'rgba(255, 30, 86, ' + glowAlpha + ')');
-      grad.addColorStop(0.55, 'rgba(140, 10, 45, ' + (glowAlpha * 0.45) + ')');
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, w, h);
-
-      angleY += 0.01;
-      const cosY = Math.cos(angleY);
-      const sinY = Math.sin(angleY);
-      const cosX = Math.cos(tiltX);
-      const sinX = Math.sin(tiltX);
-
-      const projected = [];
-
-      // Точки букета с вихревым появлением
-      for (let i = 0; i < points.length; i++) {
-        const p = points[i];
-        const rawT = Math.max(0, Math.min(1, (globalProgress - p.delay) / (1 - p.delay)));
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
