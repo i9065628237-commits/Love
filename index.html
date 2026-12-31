@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>3D Букет из 51 розы</title>
+  <title>3D Букет из 101 розы</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
@@ -27,58 +27,61 @@
 
     let w, h, fov;
     const points = [];
-    const ROSE_COUNT = 51;
+    const ROSE_COUNT = 101;
 
     function resize() {
       w = canvas.width = window.innerWidth;
       h = canvas.height = window.innerHeight;
-      fov = Math.min(w, h) * 0.9;
+      fov = Math.min(w, h) * 0.88;
     }
     window.addEventListener('resize', resize);
     resize();
 
-    // Палитры оттенков для 51 розы (алые, малиновые, нежно-розовые)
+    // Богатые оттенки для 101 розы (алые, рубиновые, малиновые, розовые)
     const palettes = [
       ['#ff0a54', '#ff477e', '#ff85a1'],
       ['#d90429', '#ef233c', '#ff758f'],
       ['#c9184a', '#ff4d6d', '#ffb3c1'],
-      ['#a4133c', '#e01e37', '#ffccd5']
+      ['#a4133c', '#e01e37', '#ffccd5'],
+      ['#b5179e', '#f72585', '#ff9ebb']
     ];
 
-    // Распределение 51 розы по куполу букета (спираль Фибоначчи)
+    // Распределение 101 розы по пышному куполу (спираль Фибоначчи)
     const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-    const domeRadius = 155;
+    const domeRadius = 175;
 
     for (let i = 0; i < ROSE_COUNT; i++) {
       const t = i / (ROSE_COUNT - 1);
-      // Угол наклона от макушки букета к краям (пышная полусфера)
-      const phi = Math.acos(1 - t * 0.72);
+      // Более глубокий охват полусферы для сверхпышной шапки
+      const phi = Math.acos(1 - t * 0.84);
       const theta = i * goldenAngle;
 
       const bx = domeRadius * Math.sin(phi) * Math.cos(theta);
       const bz = domeRadius * Math.sin(phi) * Math.sin(theta);
-      const by = -domeRadius * Math.cos(phi) + 45;
+      const by = -domeRadius * Math.cos(phi) + 42;
 
-      // Вектор направления бутона наружу от центра букета
+      // Нормаль бутона наружу от центра букета
       const nx = Math.sin(phi) * Math.cos(theta);
       const nz = Math.sin(phi) * Math.sin(theta);
       const ny = -Math.cos(phi);
 
-      // Базис для поворота каждого бутона по нормали купола
-      let ux = -Math.sin(theta), uy = 0, uz = Math.cos(theta);
-      let vx = ny * uz - nz * uy;
-      let vy = nz * ux - nx * uz;
-      let vz = nx * uy - ny * ux;
+      // Локальный базис для ориентации каждой розы
+      const ux = -Math.sin(theta), uy = 0, uz = Math.cos(theta);
+      const vx = ny * uz - nz * uy;
+      const vy = nz * ux - nx * uz;
+      const vz = nx * uy - ny * ux;
 
       const palette = palettes[i % palettes.length];
+      // Задержка появления от макушки букета к нижним рядам
+      const appearDelay = t * 0.45;
 
-      // 1. Генерация 3D-бутона каждой розы
-      const budPoints = 75;
+      // 1. Генерация 3D-бутона (оптимизировано для плавных 60 FPS при 101 розе)
+      const budPoints = 58;
       for (let p = 0; p < budPoints; p++) {
         const pt = p / budPoints;
-        const pAngle = p * 2.39996; // спираль лепестков
-        const r = Math.pow(pt, 0.65) * 21;
-        const hOffset = (1 - pt) * 14 + Math.sin(pt * Math.PI * 3) * 2.5;
+        const pAngle = p * 2.39996;
+        const r = Math.pow(pt, 0.65) * 18.5;
+        const hOffset = (1 - pt) * 13 + Math.sin(pt * Math.PI * 3) * 2.2;
 
         const lx = Math.cos(pAngle) * r;
         const lz = Math.sin(pAngle) * r;
@@ -92,19 +95,20 @@
         points.push({
           x: px, y: py, z: pz,
           color: color,
-          size: 2.3 + pt * 1.4
+          size: 2.1 + pt * 1.25,
+          delay: appearDelay + pt * 0.12
         });
       }
 
-      // 2. Генерация стебля от бутона к общей перевязке внизу
-      const tieX = bx * 0.14;
-      const tieY = 175;
-      const tieZ = bz * 0.14;
-      const endX = -bx * 0.22;
-      const endY = 265;
-      const endZ = -bz * 0.22;
+      // 2. Генерация стеблей для всех 101 розы
+      const tieX = bx * 0.16;
+      const tieY = 185;
+      const tieZ = bz * 0.16;
+      const endX = -bx * 0.24;
+      const endY = 275;
+      const endZ = -bz * 0.24;
 
-      const stemSteps = 22;
+      const stemSteps = 18;
       for (let s = 1; s <= stemSteps; s++) {
         const st = s / stemSteps;
         let sx, sy, sz;
@@ -122,101 +126,123 @@
         points.push({
           x: sx, y: sy, z: sz,
           color: st < 0.7 ? '#2b9348' : '#1b4332',
-          size: 1.7
+          size: 1.55,
+          delay: st * 0.35
         });
       }
     }
 
-    // 3. Декоративная зелень и листья вокруг нижней части купола
-    for (let l = 0; l < 28; l++) {
-      const angle = (l / 28) * Math.PI * 2;
-      const baseR = 128;
-      for (let step = 0; step < 14; step++) {
-        const k = step / 14;
-        const spread = Math.sin(k * Math.PI) * 14;
+    // 3. Пышный венок декоративных листьев вокруг основания шапки
+    for (let l = 0; l < 36; l++) {
+      const angle = (l / 36) * Math.PI * 2;
+      const baseR = 148;
+      for (let step = 0; step < 12; step++) {
+        const k = step / 12;
+        const spread = Math.sin(k * Math.PI) * 15;
         for (let side of [-1, 0, 1]) {
-          const r = baseR + k * 42;
+          const r = baseR + k * 45;
           const a = angle + (side * spread) / r;
           points.push({
             x: Math.cos(a) * r,
-            y: 35 + k * 32,
+            y: 42 + k * 34,
             z: Math.sin(a) * r,
             color: side === 0 ? '#55a630' : '#2b9348',
-            size: 2.1
+            size: 1.95,
+            delay: 0.35 + k * 0.15
           });
         }
       }
     }
 
-    // 4. Атласная лента в месте перевязки стеблей
-    for (let r = 0; r < 80; r++) {
-      const a = (r / 80) * Math.PI * 2;
-      for (let band = -4; band <= 4; band += 4) {
+    // 4. Широкая атласная лента в месте перевязки
+    for (let r = 0; r < 90; r++) {
+      const a = (r / 90) * Math.PI * 2;
+      for (let band = -6; band <= 6; band += 3) {
         points.push({
-          x: Math.cos(a) * 26,
-          y: 175 + band,
-          z: Math.sin(a) * 26,
+          x: Math.cos(a) * 32,
+          y: 185 + band,
+          z: Math.sin(a) * 32,
           color: '#ffccd5',
-          size: 2.0
+          size: 1.9,
+          delay: 0.25
         });
       }
     }
 
     let angleY = 0;
-    const tiltX = 0.28; // лёгкий наклон букета на зрителя для объёма
+    const tiltX = 0.28;
+    let startTime = null;
+    const introDuration = 3600; // 3.6 секунды на плавное появление и раскрытие
 
-    function render() {
+    function render(timestamp) {
+      if (!startTime) startTime = timestamp;
+      const elapsed = timestamp - startTime;
+      const globalProgress = Math.min(elapsed / introDuration, 1);
+
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, w, h);
 
-      angleY += 0.012; // плавное автоматическое вращение вокруг оси
+      angleY += 0.011;
       const cosY = Math.cos(angleY);
       const sinY = Math.sin(angleY);
       const cosX = Math.cos(tiltX);
       const sinX = Math.sin(tiltX);
 
-      const projected = new Array(points.length);
+      const projected = [];
 
       for (let i = 0; i < points.length; i++) {
         const p = points[i];
 
+        // Индивидуальный плавный прогресс появления каждой точки (easeOutCubic)
+        const rawT = Math.max(0, Math.min(1, (globalProgress - p.delay) / (1 - p.delay)));
+        if (rawT <= 0.001) continue;
+        const ease = 1 - Math.pow(1 - rawT, 3);
+
+        // Эффект распускания: точки плавно раскрываются из центра букета
+        const expand = 0.35 + 0.65 * ease;
+        const px = p.x * expand;
+        const py = p.y * expand + (1 - ease) * 45;
+        const pz = p.z * expand;
+
         // Вращение вокруг вертикальной оси Y
-        const x1 = p.x * cosY - p.z * sinY;
-        const z1 = p.z * cosY + p.x * sinY;
+        const x1 = px * cosY - pz * sinY;
+        const z1 = pz * cosY + px * sinY;
 
-        // Наклон по оси X
-        const y2 = p.y * cosX - z1 * sinX;
-        const z2 = z1 * cosX + p.y * sinX;
+        // Наклон к зрителю
+        const y2 = py * cosX - z1 * sinX;
+        const z2 = z1 * cosX + py * sinX;
 
-        // 3D-перспектива
-        const depth = z2 + 520;
+        const depth = z2 + 560;
         const scale = fov / depth;
 
-        projected[i] = {
+        projected.push({
           sx: w / 2 + x1 * scale,
           sy: h / 2 + y2 * scale - 20,
           z: z2,
-          size: p.size * scale,
-          color: p.color
-        };
+          size: p.size * scale * ease,
+          color: p.color,
+          alpha: ease
+        });
       }
 
-      // Сортировка по глубине (дальние точки рисуются первыми)
+      // Сортировка по глубине
       projected.sort((a, b) => b.z - a.z);
 
       for (let i = 0; i < projected.length; i++) {
         const pt = projected[i];
         if (pt.size <= 0.1) continue;
+        ctx.globalAlpha = pt.alpha;
         ctx.fillStyle = pt.color;
         ctx.beginPath();
         ctx.arc(pt.sx, pt.sy, pt.size, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.globalAlpha = 1;
 
       requestAnimationFrame(render);
     }
 
-    render();
+    requestAnimationFrame(render);
   </script>
 </body>
 </html>
