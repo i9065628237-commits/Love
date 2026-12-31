@@ -1,247 +1,203 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>ASCII Bouquet</title>
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body {
-    width: 100%;
-    height: 100%;
-    background: #000;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  canvas {
-    display: block;
-    max-width: 100vw;
-    max-height: 100vh;
-    width: auto;
-    height: auto;
-    box-shadow: 0 0 60px rgba(255, 160, 120, 0.08);
-  }
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>ASCII Bloom</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #000;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<canvas id="canvas"></canvas>
+
 <script>
-(() => {
-  const WIDTH = 1080, HEIGHT = 1920;
-  const FRAME_WIDTH = 740.0;
-  const CAMERA_CENTER = [467.0, 486.0];
-  const CHAR_SIZE = 7.2;
-  const LINE_HEIGHT = 0.92;
-  const KNOT = [361.0, 564.0, 0.0];
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
 
-  const PINK = 0, IVORY = 1, MAGENTA = 2, WINE = 3;
-  const TULIPS = [
-    [[462, 300, 150], 140, [0.10, -0.86, 0.50], MAGENTA, -0.028],
-    [[348, 338, 146], 137, [-0.22, -0.66, 0.72], IVORY, 0.308],
-    [[441, 420, 158], 135, [0.34, -0.52, 0.78], IVORY, 0.172],
-    [[517, 484, 128], 137, [0.62, -0.42, 0.66], PINK, 0.188],
-    [[405, 238, 92], 142, [0.04, -0.93, 0.36], IVORY, 0.152],
-    [[538, 262, 98], 140, [0.40, -0.80, 0.44], PINK, 0.168],
-    [[585, 399, 92], 133, [0.80, -0.38, 0.46], IVORY, 0.14],
-    [[636, 308, 82], 137, [0.78, -0.50, 0.38], IVORY, 0.196],
-    [[357, 162, 44], 148, [-0.10, -0.96, 0.26], IVORY, 0.24],
-    [[260, 272, 52], 144, [-0.46, -0.82, 0.34], PINK, 0.132],
-    [[266, 190, 6], 126, [-0.50, -0.82, 0.24], PINK, 0.184],
-    [[509, 177, 34], 133, [0.20, -0.94, 0.28], PINK, 0.16],
-    [[456, 143, 2], 122, [0.04, -0.98, 0.20], PINK, 0.168],
-    [[574, 152, 0], 113, [0.34, -0.91, 0.22], IVORY, 0.168],
-    [[612, 218, 66], 133, [0.66, -0.64, 0.40], MAGENTA, 0.064],
-    [[680, 228, 10], 120, [0.70, -0.68, 0.20], PINK, 0.172],
-    [[688, 342, 28], 129, [0.90, -0.34, 0.28], PINK, 0.16],
-    [[637, 465, 56], 129, [0.92, -0.06, 0.38], PINK, 0.112],
-    [[538, 566, 60], 118, [0.86, 0.22, 0.46], WINE, 0.008],
-    [[618, 580, 40], 133, [0.78, 0.50, 0.38], PINK, 0.2],
-    [[312, 128, -22], 118, [-0.28, -0.94, 0.20], IVORY, 0.14],
-  ];
+let width, height;
+function resize() {
+    width = canvas.width = window.innerWidth;
+    height = canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
 
-  const LAMPS = [1.06, 0.933, 1.082, 0.921, 0.908, 1.095, 0.999, 1.038, 0.991, 0.912, 0.961, 1.007, 1.094, 0.947, 0.965, 0.9, 0.995, 1.062, 0.921, 0.988, 1.003];
+const CHARS = " .:-=+*#%@";
+const FONT_SIZE = 10;
+ctx.font = `bold ${FONT_SIZE}px monospace`;
+ctx.textAlign = "center";
+ctx.textBaseline = "middle";
 
-  const PETAL_COLORS = {
-    [PINK]: [[250, 208, 164], [226, 106, 108], [255, 198, 184]],
-    [IVORY]: [[210, 194, 136], [250, 226, 200], [255, 250, 240]],
-    [MAGENTA]: [[214, 120, 116], [176, 24, 74], [246, 112, 142]],
-    [WINE]: [[120, 50, 40], [124, 18, 34], [190, 58, 66]],
-  };
-
-  const SPIKES = [
-    [[452, 300, 40], [462, 190, 78], [474, 86, 96], 15.0],
-    [[345, 300, 60], [306, 246, 112], [268, 206, 122], 14.5],
-    [[470, 400, 150], [566, 356, 172], [656, 342, 160], 16.0],
-    [[600, 440, 40], [700, 412, 60], [780, 436, 60], 13.5],
-    [[560, 520, 10], [670, 530, 20], [728, 562, 20], 11.0],
-    [[560, 250, 0], [640, 180, 0], [690, 128, 0], 11.0],
-  ];
-
-  const LEAVES = [
-    [[372, 548, 8], [470, 500, 44], [600, 500, 52], [704, 536, 40], 27.0],
-    [[352, 545, 4], [318, 470, 40], [292, 420, 50], [246, 378, 30], 19.0],
-    [[362, 540, 20], [376, 480, 70], [366, 420, 90], [330, 380, 90], 21.0],
-    [[372, 545, 14], [420, 500, 60], [470, 470, 80], [500, 420, 60], 22.0],
-    [[400, 520, 0], [560, 330, -20], [650, 190, -20], [700, 150, -20], 20.0],
-  ];
-
-  const LEFT_BOW = [[[350, 551], [346, 562], [348, 574]], [[313, 509], [300, 538], [304, 566]], [[281, 479], [262, 519], [270, 560]], [[255, 475], [239, 509], [253, 551]]];
-  const LEFT_BACK = [[[350, 554], [347, 563], [350, 572]], [[316, 530], [300, 556], [306, 582]], [[284, 522], [264, 560], [276, 594]], [[258, 526], [247, 556], [256, 584]]];
-  const RIGHT_BOW = [[[372, 549], [376, 562], [372, 576]], [[414, 539], [422, 564], [416, 589]], [[462, 537], [475, 568], [464, 602]], [[498, 547], [509, 574], [490, 604]]];
-  const LEFT_TAIL = [[354, 570, 8], [316, 622, 15], [262, 672, 19], [206, 704, 17], [170, 734, 12], [154, 766, 2]];
-  const RIGHT_TAIL = [[370, 570, 8], [432, 598, 20], [492, 646, 25], [506, 706, 20], [474, 760, 15], [492, 812, 21], [558, 878, 3]];
-
-  const DRIFTERS = [
-    [[770.9, 913.5], 28.5, [3.80, 3.25, 4.21], PINK],
-    [[630.7, 1033.3], 29.2, [4.56, 1.41, 0.64], PINK],
-    [[165.5, 29.9], 34.7, [3.47, 2.14, 4.83], PINK],
-    [[568.6, 218.2], 25.3, [4.81, 4.55, 1.42], PINK],
-    [[286.7, 421.1], 27.1, [1.32, 0.15, 0.77], IVORY],
-    [[384.0, 594.0], 30.9, [2.98, 4.62, 0.70], PINK],
-    [[215.5, 724.7], 32.3, [1.87, 6.10, 5.66], PINK],
-  ];
-
-  const SPARKLES = [
-    [386.2, 289.7, 26.7, 0.47], [477.5, 448.3, 15.9, 0.93], [349.1, 262.7, 33.6, 0.66], [494.3, 734.5, 18.7, 0.73],
-    [483.9, 822.2, 34.8, 0.34], [634.6, 309.1, 32.1, 0.78], [511.9, 531.8, 20.2, 0.04], [240.6, 690.6, 23.6, 0.93],
-    [463.8, 348.8, 17.2, 0.88], [500.6, 420.0, 14.0, 0.22], [637.9, 421.6, 32.6, 0.03], [493.4, 658.1, 16.2, 0.38],
-    [223.7, 298.8, 14.8, 0.06], [556.8, 183.3, 20.3, 0.20], [630.1, 229.8, 26.0, 0.08], [494.4, 526.6, 15.7, 0.63],
-    [305.7, 639.8, 35.1, 0.19], [498.8, 336.4, 21.9, 0.03], [469.6, 581.6, 16.2, 0.03],
-  ];
-
-  const NONE_M = 0, PETAL_M = 1, POLLEN_M = 2, STEM_M = 3, SPIKE_M = 4, ORGANZA_M = 5, DUST_M = 6, SPARK_M = 7;
-  const WORDS = {
-    [PETAL_M]: "tulip",
-    [POLLEN_M]: "pollen",
-    [STEM_M]: "stem",
-    [SPIKE_M]: "veronica",
-    [ORGANZA_M]: "organza",
-    [DUST_M]: "·*",
-    [SPARK_M]: "*+·",
-  };
-  const EDGE_CHARS = "/\\|_-=()[]<>^v~'`\",.:;+*LJTYV7rjilcoxzbdpq";
-
-  function mulberry32(a) {
-    return function() {
-      let t = a += 0x6D2B79F5;
-      t = Math.imul(t ^ t >>> 15, t | 1);
-      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
-
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const mix = (a, b, t) => a + (b - a) * t;
-  const mixRGB = (c1, c2, t) => [mix(c1[0], c2[0], t), mix(c1[1], c2[1], t), mix(c1[2], c2[2], t)];
-  const smoothstep = (lo, hi, v) => {
-    const t = clamp((v - lo) / (hi - lo), 0, 1);
-    return t * t * (3 - 2 * t);
-  };
-  const unit = (v) => {
-    const len = Math.hypot(v[0], v[1], v[2]) || 1e-6;
-    return [v[0] / len, v[1] / len, v[2] / len];
-  };
-  const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
-  const cross = (a, b) => [a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0]];
-
-  function splinePoint(pts, t) {
-    const n = pts.length;
-    const p0 = pts[0].map((v, i) => 2 * v - pts[1][i]);
-    const pn = pts[n - 1].map((v, i) => 2 * v - pts[n - 2][i]);
-    const ext = [p0, ...pts, pn];
-    const place = clamp(t, 0, 1) * (n - 1);
-    const idx = Math.min(Math.floor(place), n - 2);
-    const f = place - idx;
-    const f2 = f * f, f3 = f2 * f;
-    const a = ext[idx], b = ext[idx + 1], c = ext[idx + 2], d = ext[idx + 3];
-    return a.map((_, k) => 0.5 * (2*b[k] + (c[k] - a[k])*f + (2*a[k] - 5*b[k] + 4*c[k] - d[k])*f2 + (3*b[k] - a[k] - 3*c[k] + d[k])*f3));
-  }
-
-  function patchPoint(rows, u, v) {
-    const rowPts = rows.map(r => splinePoint(r, 0.5 + 0.5 * v));
-    return splinePoint(rowPts, u);
-  }
-
-  const canvas = document.getElementById("c");
-  const ctx = canvas.getContext("2d");
-  canvas.width = WIDTH;
-  canvas.height = HEIGHT;
-
-  const fontSize = Math.round(CHAR_SIZE);
-  ctx.font = `bold ${fontSize}px Consolas, "JetBrains Mono", "Courier New", Menlo, monospace`;
-  const cellW = Math.max(4, Math.ceil(ctx.measureText("0").width));
-  const cellH = Math.max(5, Math.round(CHAR_SIZE * LINE_HEIGHT));
-  const cols = Math.floor(WIDTH / cellW);
-  const rows = Math.floor(HEIGHT / cellH);
-
-  const SW = cols * 2;
-  const SH = rows * 2;
-  const totalPix = SW * SH;
-
-  const rBuf = new Float32Array(totalPix);
-  const gBuf = new Float32Array(totalPix);
-  const bBuf = new Float32Array(totalPix);
-  const zBuf = new Float32Array(totalPix).fill(-1e9);
-  const kBuf = new Uint8Array(totalPix);
-
-  const scaleK = SW / FRAME_WIDTH;
-  const shiftX = SW / 2 - CAMERA_CENTER[0] * scaleK;
-  const shiftY = SH / 2 - CAMERA_CENTER[1] * scaleK;
-
-  const toScreenX = (x) => x * scaleK + shiftX;
-  const toScreenY = (y) => y * scaleK + shiftY;
-
-  const LIGHT = unit([-0.62, -0.54, 0.57]);
-  const FILL_DIR = unit([0.85, -0.10, 0.50]);
-  const KEY_COL = [255/255, 230/255, 204/255];
-  const FILL_COL = [255/255, 170/255, 150/255];
-  const AMB_COL = [255/255, 204/255, 184/255];
-  const LAMP_COL = [255/255, 150/255, 84/255];
-
-  function putPixel(sx, sy, z, r, g, b, kind, alpha = 1.0) {
-    const ix = Math.round(sx);
-    const iy = Math.round(sy);
-    if (ix < 0 || iy < 0 || ix >= SW || iy >= SH) return;
-    const idx = iy * SW + ix;
-    if (alpha >= 0.99) {
-      if (z >= zBuf[idx]) {
-        zBuf[idx] = z;
-        rBuf[idx] = r;
-        gBuf[idx] = g;
-        bBuf[idx] = b;
-        kBuf[idx] = kind;
-      }
-    } else if (z >= zBuf[idx] - 18) {
-      rBuf[idx] = rBuf[idx] * (1 - alpha) + r;
-      gBuf[idx] = gBuf[idx] * (1 - alpha) + g;
-      bBuf[idx] = bBuf[idx] * (1 - alpha) + b;
-      if (alpha > 0.28) kBuf[idx] = kind;
+class PetalPoint {
+    constructor(layer, angleOffset, rNorm, wNorm) {
+        this.layer = layer;
+        this.angleOffset = angleOffset;
+        this.rNorm = rNorm;
+        this.wNorm = wNorm;
+        this.reset();
     }
-  }
 
-  function plotDisc(wx, wy, wz, rad, r, g, b, kind, alpha = 1.0) {
-    const sx = toScreenX(wx);
-    const sy = toScreenY(wy);
-    const sr = Math.max(0.6, rad * scaleK);
-    const ir = Math.ceil(sr);
-    for (let dy = -ir; dy <= ir; dy++) {
-      for (let dx = -ir; dx <= ir; dx++) {
-        const d2 = dx*dx + dy*dy;
-        if (d2 <= sr*sr + 0.5) {
-          const zOff = Math.sqrt(Math.max(0, sr*sr - d2)) / scaleK;
-          putPixel(sx + dx, sy + dy, wz + zOff, r, g, b, kind, alpha);
+    reset() {
+        this.dispersed = false;
+        this.pos =;
+        this.vel = [
+            2.0 + Math.random() * 4.5,
+            -1.5 + Math.random() * 2.5,
+            -1.0 + Math.random() * 2.0
+        ];
+        this.life = 1.0;
+        this.decay = 0.015 + Math.random() * 0.02;
+    }
+
+    update(bloomProgress, dispersePhase, time) {
+        if (!this.dispersed) {
+            const petalShape = Math.sin(this.rNorm * Math.PI);
+            const layerDelay = this.layer * 0.15;
+            const localBloom = Math.max(0, Math.min(1, (bloomProgress - layerDelay) / (1 - layerDelay + 0.01)));
+            const openAngle = (1 - Math.pow(1 - localBloom, 3)) * (0.4 + this.layer * 0.25);
+
+            const scaleBase = Math.min(width, height) * 0.28;
+            const maxLen = scaleBase + this.layer * (scaleBase * 0.2);
+            const r = this.rNorm * maxLen * (0.2 + 0.8 * localBloom);
+
+            const curve = Math.sin(this.rNorm * Math.PI * 0.8) * (scaleBase * 0.3) * localBloom;
+            const cup = Math.pow(this.wNorm, 2) * 12 * petalShape;
+
+            const lx = r * Math.sin(openAngle) + curve * 0.3;
+            const ly = this.wNorm * petalShape * (scaleBase * 0.28 + this.layer * 6) * localBloom;
+            const lz = r * Math.cos(openAngle) - cup;
+
+            const angle = this.angleOffset + Math.sin(time * 1.5) * 0.05;
+            const x = lx * Math.cos(angle) - ly * Math.sin(angle);
+            const y = lx * Math.sin(angle) + ly * Math.cos(angle);
+            const z = lz;
+
+            const tilt = 0.65;
+            const yTilted = y * Math.cos(tilt) - z * Math.sin(tilt);
+            const zTilted = y * Math.sin(tilt) + z * Math.cos(tilt);
+
+            this.pos = [x, yTilted, zTilted];
+
+            if (dispersePhase > 0) {
+                const threshold = (x + scaleBase * 1.4) / (scaleBase * 2.8) + (Math.random() * 0.2 - 0.1);
+                if (dispersePhase > (1.0 - threshold)) {
+                    this.dispersed = true;
+                }
+            }
+        } else {
+            this.pos[0] += this.vel[0];
+            this.pos[1] += this.vel[1] + Math.sin(time * 5 + this.pos[0] * 0.05) * 0.4;
+            this.pos[2] += this.vel[2];
+            this.life -= this.decay;
         }
-      }
     }
-  }
 
-  const rng = mulberry32(23);
-  const course = Math.atan2(TULIPS[0][0][1] - KNOT[1], TULIPS[0][0][0] - KNOT[0]);
+    getVisuals() {
+        if (this.life <= 0) return null;
 
-  function drawTube(pts, rStart, rEnd, colBase, colTip, kind) {
-    const steps = 220;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const p = splinePoint(pts, t);
+        const fov = 400;
+        const zOffset = 350;
+        const factor = fov / Math.max(1, fov + this.pos[2] + zOffset);
+        const sx = width / 2 + this.pos[0] * factor * 1.8;
+        const sy = height / 2 + this.pos[1] * factor * 1.8;
+
+        const brightness = Math.max(0.1, Math.min(1.0, (this.pos[2] + 100) / 200));
+        let r, g, b;
+
+        if (this.dispersed) {
+            r = Math.min(255, Math.floor((220 + 35 * (1 - this.life)) * this.life));
+            g = Math.min(255, Math.floor((100 + 110 * (1 - this.life)) * this.life));
+            b = Math.min(255, Math.floor(150 * this.life));
+        } else {
+            r = Math.floor((140 + 115 * this.rNorm) * brightness);
+            g = Math.floor((30 + 130 * Math.pow(this.rNorm, 1.5)) * brightness);
+            b = Math.floor((80 + 120 * this.rNorm) * brightness);
+        }
+
+        let charIdx = Math.floor(brightness * this.life * (CHARS.length - 1));
+        charIdx = Math.max(0, Math.min(CHARS.length - 1, charIdx));
+
+        return {
+            z: this.pos[2],
+            sx,
+            sy,
+            char: CHARS[charIdx],
+            color: `rgb(${r},${g},${b})`
+        };
+    }
+}
+
+const points = [];
+const layers = 3;
+const petalsPerLayer = 5;
+
+for (let l = 0; l < layers; l++) {
+    for (let p = 0; p < petalsPerLayer; p++) {
+        const baseAngle = ((2 * Math.PI) / petalsPerLayer) * p + l * 0.6;
+        for (let rStep = 1; rStep <= 12; rStep++) {
+            const rNorm = rStep / 12;
+            const wSteps = Math.floor(2 + rNorm * 6);
+            for (let wStep = -wSteps; wStep <= wSteps; wStep++) {
+                const wNorm = wStep / Math.max(1, wSteps);
+                points.push(new PetalPoint(l, baseAngle, rNorm, wNorm));
+            }
+        }
+    }
+}
+
+let lastTime = performance.now();
+let timer = 0;
+const CYCLE_DURATION = 9.0;
+
+function animate(now) {
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
+    timer += dt;
+
+    if (timer >= CYCLE_DURATION) {
+        timer = 0;
+        for (const pt of points) pt.reset();
+    }
+
+    const bloomProgress = Math.min(1.0, timer / 4.5);
+    const dispersePhase = Math.max(0.0, (timer - 5.2) / 3.0);
+
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, width, height);
+
+    const renderList = [];
+    for (const pt of points) {
+        pt.update(bloomProgress, dispersePhase, timer);
+        const vis = pt.getVisuals();
+        if (vis && vis.char !== ' ') renderList.push(vis);
+    }
+
+    renderList.sort((a, b) => a.z - b.z);
+
+    for (const item of renderList) {
+        if (item.sx >= 0 && item.sx <= width && item.sy >= 0 && item.sy <= height) {
+            ctx.fillStyle = item.color;
+            ctx.fillText(item.char, item.sx, item.sy);
+        }
+    }
+
+    requestAnimationFrame(animate);
+}
+
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
