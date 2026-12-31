@@ -1,203 +1,142 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>ASCII Bloom</title>
-    <style>
-        body {
-            margin: 0;
-            background-color: #000;
-            overflow: hidden;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-            touch-action: none;
-        }
-        canvas {
-            display: block;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Букет тюльпанов</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #000;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
 </head>
 <body>
-<canvas id="canvas"></canvas>
+  <canvas id="c"></canvas>
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
 
-<script>
-const canvas = document.getElementById('canvas');
-const ctx = canvas.getContext('2d');
+    let w, h, particles = [];
 
-let width, height;
-function resize() {
-    width = canvas.width = window.innerWidth;
-    height = canvas.height = window.innerHeight;
-}
-window.addEventListener('resize', resize);
-resize();
+    function init() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+      particles = [];
 
-const CHARS = " .:-=+*#%@";
-const FONT_SIZE = 10;
-ctx.font = `bold ${FONT_SIZE}px monospace`;
-ctx.textAlign = "center";
-ctx.textBaseline = "middle";
+      const cx = w / 2;
+      const cy = h * 0.55;
+      const scale = Math.min(w, h) * 0.0022;
 
-class PetalPoint {
-    constructor(layer, angleOffset, rNorm, wNorm) {
-        this.layer = layer;
-        this.angleOffset = angleOffset;
-        this.rNorm = rNorm;
-        this.wNorm = wNorm;
-        this.reset();
-    }
+      const flowers = [
+        { x: 0, y: -110, angle: 0, color: '#ff3b7f' },
+        { x: -65, y: -85, angle: -0.25, color: '#ff6b9d' },
+        { x: 65, y: -85, angle: 0.25, color: '#ff2a6d' },
+        { x: -115, y: -40, angle: -0.45, color: '#ff85a1' },
+        { x: 115, y: -40, angle: 0.45, color: '#ff477e' },
+        { x: -35, y: -45, angle: -0.12, color: '#ff7096' },
+        { x: 35, y: -45, angle: 0.12, color: '#ff5c8a' }
+      ];
 
-    reset() {
-        this.dispersed = false;
-        this.pos =;
-        this.vel = [
-            2.0 + Math.random() * 4.5,
-            -1.5 + Math.random() * 2.5,
-            -1.0 + Math.random() * 2.0
-        ];
-        this.life = 1.0;
-        this.decay = 0.015 + Math.random() * 0.02;
-    }
+      // Стебли и листья
+      flowers.forEach(f => {
+        const startX = cx;
+        const startY = cy + 160 * scale;
+        const endX = cx + f.x * scale;
+        const endY = cy + f.y * scale;
 
-    update(bloomProgress, dispersePhase, time) {
-        if (!this.dispersed) {
-            const petalShape = Math.sin(this.rNorm * Math.PI);
-            const layerDelay = this.layer * 0.15;
-            const localBloom = Math.max(0, Math.min(1, (bloomProgress - layerDelay) / (1 - layerDelay + 0.01)));
-            const openAngle = (1 - Math.pow(1 - localBloom, 3)) * (0.4 + this.layer * 0.25);
-
-            const scaleBase = Math.min(width, height) * 0.28;
-            const maxLen = scaleBase + this.layer * (scaleBase * 0.2);
-            const r = this.rNorm * maxLen * (0.2 + 0.8 * localBloom);
-
-            const curve = Math.sin(this.rNorm * Math.PI * 0.8) * (scaleBase * 0.3) * localBloom;
-            const cup = Math.pow(this.wNorm, 2) * 12 * petalShape;
-
-            const lx = r * Math.sin(openAngle) + curve * 0.3;
-            const ly = this.wNorm * petalShape * (scaleBase * 0.28 + this.layer * 6) * localBloom;
-            const lz = r * Math.cos(openAngle) - cup;
-
-            const angle = this.angleOffset + Math.sin(time * 1.5) * 0.05;
-            const x = lx * Math.cos(angle) - ly * Math.sin(angle);
-            const y = lx * Math.sin(angle) + ly * Math.cos(angle);
-            const z = lz;
-
-            const tilt = 0.65;
-            const yTilted = y * Math.cos(tilt) - z * Math.sin(tilt);
-            const zTilted = y * Math.sin(tilt) + z * Math.cos(tilt);
-
-            this.pos = [x, yTilted, zTilted];
-
-            if (dispersePhase > 0) {
-                const threshold = (x + scaleBase * 1.4) / (scaleBase * 2.8) + (Math.random() * 0.2 - 0.1);
-                if (dispersePhase > (1.0 - threshold)) {
-                    this.dispersed = true;
-                }
-            }
-        } else {
-            this.pos[0] += this.vel[0];
-            this.pos[1] += this.vel[1] + Math.sin(time * 5 + this.pos[0] * 0.05) * 0.4;
-            this.pos[2] += this.vel[2];
-            this.life -= this.decay;
+        for (let t = 0; t <= 1; t += 0.025) {
+          const bx = startX + (endX - startX) * t + Math.sin(t * Math.PI) * f.x * 0.2 * scale;
+          const by = startY + (endY - startY) * t;
+          for (let dx = -2; dx <= 2; dx += 2) {
+            particles.push({
+              x: bx + dx * scale,
+              y: by,
+              char: Math.random() > 0.5 ? '1' : '0',
+              color: '#2ecc71',
+              phase: Math.random() * Math.PI * 2
+            });
+          }
         }
-    }
+      });
 
-    getVisuals() {
-        if (this.life <= 0) return null;
-
-        const fov = 400;
-        const zOffset = 350;
-        const factor = fov / Math.max(1, fov + this.pos[2] + zOffset);
-        const sx = width / 2 + this.pos[0] * factor * 1.8;
-        const sy = height / 2 + this.pos[1] * factor * 1.8;
-
-        const brightness = Math.max(0.1, Math.min(1.0, (this.pos[2] + 100) / 200));
-        let r, g, b;
-
-        if (this.dispersed) {
-            r = Math.min(255, Math.floor((220 + 35 * (1 - this.life)) * this.life));
-            g = Math.min(255, Math.floor((100 + 110 * (1 - this.life)) * this.life));
-            b = Math.min(255, Math.floor(150 * this.life));
-        } else {
-            r = Math.floor((140 + 115 * this.rNorm) * brightness);
-            g = Math.floor((30 + 130 * Math.pow(this.rNorm, 1.5)) * brightness);
-            b = Math.floor((80 + 120 * this.rNorm) * brightness);
+      // Листья
+      for (let side of [-1, 1]) {
+        for (let t = 0; t <= 1; t += 0.03) {
+          const lx = cx + side * Math.sin(t * Math.PI) * 90 * scale;
+          const ly = cy + (140 - t * 150) * scale;
+          const width = Math.sin(t * Math.PI) * 22 * scale;
+          for (let wx = -width; wx <= width; wx += 7) {
+            particles.push({
+              x: lx + wx,
+              y: ly,
+              char: Math.random() > 0.5 ? '1' : '0',
+              color: '#27ae60',
+              phase: Math.random() * Math.PI * 2
+            });
+          }
         }
+      }
 
-        let charIdx = Math.floor(brightness * this.life * (CHARS.length - 1));
-        charIdx = Math.max(0, Math.min(CHARS.length - 1, charIdx));
+      // Бутоны тюльпанов
+      flowers.forEach(f => {
+        const fx = cx + f.x * scale;
+        const fy = cy + f.y * scale;
+        const budW = 28 * scale;
+        const budH = 42 * scale;
 
-        return {
-            z: this.pos[2],
-            sx,
-            sy,
-            char: CHARS[charIdx],
-            color: `rgb(${r},${g},${b})`
-        };
-    }
-}
-
-const points = [];
-const layers = 3;
-const petalsPerLayer = 5;
-
-for (let l = 0; l < layers; l++) {
-    for (let p = 0; p < petalsPerLayer; p++) {
-        const baseAngle = ((2 * Math.PI) / petalsPerLayer) * p + l * 0.6;
-        for (let rStep = 1; rStep <= 12; rStep++) {
-            const rNorm = rStep / 12;
-            const wSteps = Math.floor(2 + rNorm * 6);
-            for (let wStep = -wSteps; wStep <= wSteps; wStep++) {
-                const wNorm = wStep / Math.max(1, wSteps);
-                points.push(new PetalPoint(l, baseAngle, rNorm, wNorm));
-            }
+        for (let y = -budH; y <= budH * 0.6; y += 7) {
+          const normY = (y + budH) / (budH * 1.6);
+          let maxW = budW * Math.sin(normY * Math.PI * 0.85);
+          if (normY < 0.3) {
+            maxW *= (0.7 + 0.3 * Math.cos((y / budH) * 8));
+          }
+          for (let x = -maxW; x <= maxW; x += 7) {
+            const rx = x * Math.cos(f.angle) - y * Math.sin(f.angle);
+            const ry = x * Math.sin(f.angle) + y * Math.cos(f.angle);
+            particles.push({
+              x: fx + rx,
+              y: fy + ry,
+              char: Math.random() > 0.5 ? '1' : '0',
+              color: f.color,
+              phase: Math.random() * Math.PI * 2
+            });
+          }
         }
-    }
-}
-
-let lastTime = performance.now();
-let timer = 0;
-const CYCLE_DURATION = 9.0;
-
-function animate(now) {
-    const dt = (now - lastTime) / 1000;
-    lastTime = now;
-    timer += dt;
-
-    if (timer >= CYCLE_DURATION) {
-        timer = 0;
-        for (const pt of points) pt.reset();
+      });
     }
 
-    const bloomProgress = Math.min(1.0, timer / 4.5);
-    const dispersePhase = Math.max(0.0, (timer - 5.2) / 3.0);
+    function draw(time) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+      ctx.fillRect(0, 0, w, h);
 
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, width, height);
+      ctx.font = 'bold 11px monospace';
+      ctx.textAlign = 'center';
 
-    const renderList = [];
-    for (const pt of points) {
-        pt.update(bloomProgress, dispersePhase, timer);
-        const vis = pt.getVisuals();
-        if (vis && vis.char !== ' ') renderList.push(vis);
-    }
-
-    renderList.sort((a, b) => a.z - b.z);
-
-    for (const item of renderList) {
-        if (item.sx >= 0 && item.sx <= width && item.sy >= 0 && item.sy <= height) {
-            ctx.fillStyle = item.color;
-            ctx.fillText(item.char, item.sx, item.sy);
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        const sway = Math.sin(time * 0.002 + p.phase) * 1.5;
+        if (Math.random() < 0.03) {
+          p.char = p.char === '1' ? '0' : '1';
         }
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.char, p.x + sway, p.y);
+      }
+
+      requestAnimationFrame(draw);
     }
 
-    requestAnimationFrame(animate);
-}
-
-requestAnimationFrame(animate);
-</script>
+    window.addEventListener('resize', init);
+    init();
+    requestAnimationFrame(draw);
+  </script>
 </body>
 </html>
