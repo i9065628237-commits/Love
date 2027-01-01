@@ -17,7 +17,6 @@
   }
   canvas { display: block; }
 
-  /* ── Кнопка музыки ── */
   #music-btn {
     position: fixed;
     right: 22px;
@@ -48,7 +47,6 @@
   #music-btn:disabled { opacity: 0.5; cursor: default; }
   #music-btn svg { width: 16px; height: 16px; flex-shrink: 0; fill: currentColor; }
 
-  /* ── Скрытый контейнер YouTube ── */
   #yt-host {
     position: fixed;
     left: -10000px;
@@ -57,24 +55,6 @@
     height: 180px;
     overflow: hidden;
     pointer-events: none;
-  }
-
-  /* ── Подсказка про file:// ── */
-  #hint {
-    position: fixed;
-    left: 22px;
-    bottom: 22px;
-    max-width: 300px;
-    padding: 10px 14px;
-    border-radius: 12px;
-    background: rgba(60, 20, 20, 0.82);
-    border: 1px solid rgba(255, 120, 120, 0.35);
-    color: #ffd9d9;
-    font-size: 12.5px;
-    line-height: 1.45;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    z-index: 100;
   }
 </style>
 </head>
@@ -88,12 +68,6 @@
   <span id="music-label">Загрузка плеера…</span>
 </button>
 
-<div id="hint" hidden>
-  Вы открыли файл напрямую (<b>file://</b>). YouTube блокирует звук в таком режиме.
-  Запустите локальный сервер: <code>python -m http.server 8000</code>
-  и откройте <code>http://localhost:8000</code>.
-</div>
-
 <div id="yt-host"><div id="yt-player"></div></div>
 
 <script>
@@ -101,23 +75,20 @@
   'use strict';
 
   /* ================================================================== *
-   *  ЧАСТЬ 1.  МУЗЫКА
+   *  ЧАСТЬ 1.  МУЗЫКА (YouTube IFrame API)
    * ================================================================== */
-  const VIDEO_ID  = '-EwFKMix31I';   // Земфира — Главное
+  const VIDEO_ID  = 'TS6RD-W1w70';   // Земфира — Главное (рабочая ссылка)
   const START_SEC = 45;              // 0:45
   const END_SEC   = 69;              // 1:09
   const VOLUME    = 80;
 
   const btn   = document.getElementById('music-btn');
   const label = document.getElementById('music-label');
-  const hint  = document.getElementById('hint');
-
-  if (location.protocol === 'file:') hint.hidden = false;
 
   const M = {
     player: null,
     ready: false,
-    want: false,        // пользователь хочет, чтобы играло
+    want: false,
     playing: false,
     error: null
   };
@@ -174,8 +145,9 @@
         modestbranding: 1,
         playsinline: 1,
         rel: 0,
-        mute: 1,                                  // ← снимает блокировку автозапуска
         iv_load_policy: 3,
+        start: START_SEC,
+        end: END_SEC,
         origin: location.protocol === 'file:' ? undefined : location.origin
       },
       events: {
@@ -189,7 +161,6 @@
   function onReady(e) {
     M.ready = true;
     try {
-      // Предзагрузка нужного фрагмента без запуска
       e.target.cueVideoById({
         videoId: VIDEO_ID,
         startSeconds: START_SEC,
@@ -224,9 +195,8 @@
   function startMusic() {
     if (!M.ready || !M.player || M.error) return;
     try {
-      M.player.unMute();          // ← внутри клика: браузер разрешает звук
+      M.player.unMute();          // внутри клика — браузер разрешает звук
       M.player.setVolume(VOLUME);
-      // startSeconds / endSeconds режут ролик ровно на 0:45–1:09
       M.player.loadVideoById({
         videoId: VIDEO_ID,
         startSeconds: START_SEC,
@@ -247,7 +217,6 @@
   }
 
   btn.addEventListener('click', function () {
-    /* Если встраивание запрещено — открываем ролик на YouTube с нужной секунды */
     if (M.error === 100 || M.error === 101 || M.error === 150) {
       window.open('https://www.youtube.com/watch?v=' + VIDEO_ID + '&t=' + START_SEC + 's',
                   '_blank', 'noopener');
@@ -295,9 +264,6 @@
   window.addEventListener('resize', resize, { passive: true });
   resize();
 
-  /* ------------------------------------------------------------------ *
-   *  Математика и цвет
-   * ------------------------------------------------------------------ */
   const TAU = Math.PI * 2;
   const clamp01 = x => x < 0 ? 0 : (x > 1 ? 1 : x);
   const smooth = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
@@ -334,9 +300,6 @@
     return rgb(r, g, b);
   }
 
-  /* ------------------------------------------------------------------ *
-   *  Сцена
-   * ------------------------------------------------------------------ */
   const ROSE_COUNT = 101;
   const CY       = 214;
   const TILT     = 0.33;
@@ -392,7 +355,6 @@
     const tintR = tint * (1 + (Math.random() - 0.5) * 0.03);
     const tintB = tint * (1 - (Math.random() - 0.5) * 0.05);
 
-    /* 1.1 лепестки бутона */
     const N = 88;
     for (let p = 0; p < N; p++) {
       const pt = p / N;
@@ -423,7 +385,6 @@
            (1 - pt) * 1.9 + 0.6);
     }
 
-    /* 1.2 чашелистики */
     for (let c = 0; c < 4; c++) {
       const ca = c / 4 * TAU + spin * 1.3;
       const lx = Math.cos(ca) * 10 * S, lz = Math.sin(ca) * 10 * S, h = -3 * S;
@@ -433,7 +394,6 @@
       addP(wx, wy, wz, rgb(34, 72, 38), 2.2 * S, appear, 0.5);
     }
 
-    /* 1.3 стебель: роза -> перевязка */
     const tieA = th + (Math.random() - 0.5) * 0.22;
     const tieR = 30 * (0.55 + Math.random() * 0.5);
     const tx = Math.cos(tieA) * tieR;
@@ -456,7 +416,6 @@
            appear * (1 - st) + 0.30 * st, 0.35);
     }
 
-    /* 1.4 стебель ниже перевязки */
     const endA = tieA + (Math.random() - 0.5) * 0.6;
     const endR = 58 + Math.random() * 48;
     const ex = Math.cos(endA) * endR;
