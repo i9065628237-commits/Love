@@ -37,7 +37,7 @@
     font-weight: 500;
     letter-spacing: 0.2px;
     cursor: pointer;
-    transition: background 0.25s, border-color 0.25s, transform 0.15s;
+    transition: background 0.25s, border-color 0.25s, transform 0.15s, opacity 0.25s;
     user-select: none;
   }
   #music-btn:hover {
@@ -45,18 +45,36 @@
     border-color: rgba(255, 255, 255, 0.4);
   }
   #music-btn:active { transform: scale(0.96); }
+  #music-btn:disabled { opacity: 0.5; cursor: default; }
   #music-btn svg { width: 16px; height: 16px; flex-shrink: 0; fill: currentColor; }
 
-  /* ── Скрытый контейнер для YouTube-плеера ── */
-  #yt-wrap {
+  /* ── Скрытый контейнер YouTube ── */
+  #yt-host {
     position: fixed;
-    left: -9999px;
-    top: -9999px;
-    width: 1px;
-    height: 1px;
+    left: -10000px;
+    top: 0;
+    width: 320px;
+    height: 180px;
     overflow: hidden;
     pointer-events: none;
-    opacity: 0;
+  }
+
+  /* ── Подсказка про file:// ── */
+  #hint {
+    position: fixed;
+    left: 22px;
+    bottom: 22px;
+    max-width: 300px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: rgba(60, 20, 20, 0.82);
+    border: 1px solid rgba(255, 120, 120, 0.35);
+    color: #ffd9d9;
+    font-size: 12.5px;
+    line-height: 1.45;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    z-index: 100;
   }
 </style>
 </head>
@@ -67,36 +85,86 @@
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/>
   </svg>
-  <span id="music-label">Включить музыку</span>
+  <span id="music-label">Загрузка плеера…</span>
 </button>
 
-<div id="yt-wrap"><div id="yt-player"></div></div>
+<div id="hint" hidden>
+  Вы открыли файл напрямую (<b>file://</b>). YouTube блокирует звук в таком режиме.
+  Запустите локальный сервер: <code>python -m http.server 8000</code>
+  и откройте <code>http://localhost:8000</code>.
+</div>
+
+<div id="yt-host"><div id="yt-player"></div></div>
 
 <script>
 (function () {
   'use strict';
 
   /* ================================================================== *
-   *  ЧАСТЬ 1.  МУЗЫКА (YouTube IFrame API)
+   *  ЧАСТЬ 1.  МУЗЫКА
    * ================================================================== */
-  const VIDEO_ID  = '-EwFKMix31I';   // Земфира — Главное (live)
-  const START_SEC = 45;               // 0:45
-  const END_SEC   = 69;               // 1:09
-
-  let ytPlayer = null;
-  let playerReady = false;
-  let musicOn = false;
+  const VIDEO_ID  = '-EwFKMix31I';   // Земфира — Главное
+  const START_SEC = 45;              // 0:45
+  const END_SEC   = 69;              // 1:09
+  const VOLUME    = 80;
 
   const btn   = document.getElementById('music-btn');
   const label = document.getElementById('music-label');
+  const hint  = document.getElementById('hint');
 
-  // Загружаем IFrame API
+  if (location.protocol === 'file:') hint.hidden = false;
+
+  const M = {
+    player: null,
+    ready: false,
+    want: false,        // пользователь хочет, чтобы играло
+    playing: false,
+    error: null
+  };
+
+  function setUI() {
+    /* Видео запрещено встраивать → превращаем кнопку в ссылку */
+    if (M.error === 100 || M.error === 101 || M.error === 150) {
+      label.textContent = 'Открыть на YouTube ↗';
+      btn.title = 'Ролик запрещено встраивать. Откроется на YouTube.';
+      btn.disabled = false;
+      btn.style.borderColor = 'rgba(255, 160, 160, 0.6)';
+      btn.style.background  = 'rgba(50, 22, 22, 0.82)';
+      return;
+    }
+    if (M.error) {
+      label.textContent = 'Музыка недоступна';
+      btn.title = 'Код ошибки YouTube: ' + M.error;
+      btn.disabled = false;
+      return;
+    }
+    if (!M.ready) {
+      label.textContent = M.want ? 'Загрузка…' : 'Загрузка плеера…';
+      btn.disabled = !M.want;
+      return;
+    }
+    if (M.want && M.playing) {
+      label.textContent = 'Музыка играет';
+      btn.title = 'Нажмите, чтобы остановить';
+      btn.style.borderColor = 'rgba(255, 210, 150, 0.65)';
+      btn.style.background  = 'rgba(48, 36, 24, 0.82)';
+    } else {
+      label.textContent = 'Включить музыку';
+      btn.title = 'Земфира — Главное (0:45–1:09)';
+      btn.style.borderColor = 'rgba(255, 255, 255, 0.22)';
+      btn.style.background  = 'rgba(18, 18, 22, 0.72)';
+    }
+    btn.disabled = false;
+  }
+  setUI();
+
+  /* --- Загрузка IFrame API --- */
   const tag = document.createElement('script');
   tag.src = 'https://www.youtube.com/iframe_api';
   document.head.appendChild(tag);
 
   window.onYouTubeIframeAPIReady = function () {
-    ytPlayer = new YT.Player('yt-player', {
+    M.player = new YT.Player('yt-player', {
       videoId: VIDEO_ID,
       playerVars: {
         autoplay: 0,
@@ -106,56 +174,108 @@
         modestbranding: 1,
         playsinline: 1,
         rel: 0,
-        start: START_SEC,
-        end: END_SEC
+        mute: 1,                                  // ← снимает блокировку автозапуска
+        iv_load_policy: 3,
+        origin: location.protocol === 'file:' ? undefined : location.origin
       },
       events: {
-        onReady: function (e) {
-          playerReady = true;
-          e.target.seekTo(START_SEC, true);
-          e.target.setVolume(72);
-        },
-        onStateChange: function (e) {
-          // Когда фрагмент закончился (END_SEC) — останавливаем
-          if (e.data === YT.PlayerState.ENDED && musicOn) {
-            musicOn = false;
-            updateBtn();
-          }
-        }
+        onReady: onReady,
+        onStateChange: onState,
+        onError: onError
       }
     });
   };
 
-  function updateBtn() {
-    if (musicOn) {
-      label.textContent = 'Музыка играет';
-      btn.style.borderColor = 'rgba(255, 210, 150, 0.65)';
-      btn.style.background  = 'rgba(48, 36, 24, 0.82)';
-    } else {
-      label.textContent = 'Включить музыку';
-      btn.style.borderColor = 'rgba(255, 255, 255, 0.22)';
-      btn.style.background  = 'rgba(18, 18, 22, 0.72)';
+  function onReady(e) {
+    M.ready = true;
+    try {
+      // Предзагрузка нужного фрагмента без запуска
+      e.target.cueVideoById({
+        videoId: VIDEO_ID,
+        startSeconds: START_SEC,
+        endSeconds: END_SEC
+      });
+    } catch (err) { /* ignore */ }
+    setUI();
+    if (M.want) startMusic();
+  }
+
+  function onState(e) {
+    if (e.data === YT.PlayerState.PLAYING) {
+      M.playing = true;
+      setUI();
+    } else if (e.data === YT.PlayerState.PAUSED) {
+      M.playing = false;
+      setUI();
+    } else if (e.data === YT.PlayerState.ENDED) {
+      M.playing = false;
+      M.want = false;
+      setUI();
     }
   }
 
-  btn.addEventListener('click', function () {
-    if (!playerReady || !ytPlayer) return;
+  function onError(e) {
+    M.error = e.data;
+    M.playing = false;
+    M.want = false;
+    setUI();
+  }
 
-    if (musicOn) {
-      ytPlayer.pauseVideo();
-      musicOn = false;
-    } else {
-      ytPlayer.seekTo(START_SEC, true);
-      ytPlayer.playVideo();
-      musicOn = true;
+  function startMusic() {
+    if (!M.ready || !M.player || M.error) return;
+    try {
+      M.player.unMute();          // ← внутри клика: браузер разрешает звук
+      M.player.setVolume(VOLUME);
+      // startSeconds / endSeconds режут ролик ровно на 0:45–1:09
+      M.player.loadVideoById({
+        videoId: VIDEO_ID,
+        startSeconds: START_SEC,
+        endSeconds: END_SEC
+      });
+      M.playing = true;
+    } catch (err) {
+      M.error = -1;
     }
-    updateBtn();
+    setUI();
+  }
+
+  function stopMusic() {
+    if (M.player) { try { M.player.pauseVideo(); } catch (err) {} }
+    M.playing = false;
+    M.want = false;
+    setUI();
+  }
+
+  btn.addEventListener('click', function () {
+    /* Если встраивание запрещено — открываем ролик на YouTube с нужной секунды */
+    if (M.error === 100 || M.error === 101 || M.error === 150) {
+      window.open('https://www.youtube.com/watch?v=' + VIDEO_ID + '&t=' + START_SEC + 's',
+                  '_blank', 'noopener');
+      return;
+    }
+    if (M.error) { M.error = null; setUI(); }
+
+    if (M.want && M.playing) { stopMusic(); return; }
+    M.want = true;
+    if (M.ready) startMusic(); else setUI();
   });
 
-  /* ================================================================== *
-   *  ЧАСТЬ 2.  3D-БУКЕТ (без изменений)
-   * ================================================================== */
+  /* Сторожевой таймер: гарантированная остановка на 1:09 */
+  setInterval(function () {
+    if (!M.playing || !M.ready || !M.player) return;
+    try {
+      if (M.player.getCurrentTime() >= END_SEC + 0.05) {
+        M.player.pauseVideo();
+        M.playing = false;
+        M.want = false;
+        setUI();
+      }
+    } catch (err) { /* ignore */ }
+  }, 200);
 
+  /* ================================================================== *
+   *  ЧАСТЬ 2.  3D-БУКЕТ
+   * ================================================================== */
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d', { alpha: false });
 
